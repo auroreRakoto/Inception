@@ -1,15 +1,12 @@
-FROM debian:trixie
+FROM debian:bookworm
 
-RUN apt-get update && \
-	apt-get install --no-install-recommends -y mariadb-server && \
-	rm -rf /var/lib/apt/lists/*
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends mariadb-server mariadb-client \
+ && rm -rf /var/lib/apt/lists/* /var/lib/mysql/*
 
-RUN mkdir -p /run/mysqld && \
-	chown mysql:mysql /run/mysqld
-
-COPY tools/init-db.sh /usr/local/bin/init-db.sh
-RUN chmod +x /usr/local/bin/init-db.sh
+COPY conf/99-inception.cnf /etc/mysql/mariadb.conf.d/99-inception.cnf
+COPY --chmod=755 tools/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 EXPOSE 3306
-
-ENTRYPOINT ["/usr/local/bin/init-db.sh"]
+ENTRYPOINT ["init-db.sh"]
+CMD ["mariadbd", "--user=mysql"]
