@@ -12,4 +12,4 @@ COPY --chmod=755 tools/init-db.sh /usr/local/bin/init-db.sh
 
 EXPOSE 3306
 ENTRYPOINT ["init-db.sh"]
-CMD ["mariadbd", "--user=mysql"]
+#CMD ["mariadbd", "--user=1000"]

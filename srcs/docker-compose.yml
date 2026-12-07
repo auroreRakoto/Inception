@@ -10,15 +10,17 @@ services:
     volumes: ["db_data:/var/lib/mysql"]
     networks: [inception]
     healthcheck:
-      test: ["CMD", "mariadb-admin", "ping", "-h", "127.0.0.1", "--silent"]
+      test: ["CMD-SHELL", "mariadb-admin ping -h 127.0.0.1 -u \"$$MYSQL_USER\" -p\"$(cat /run/secrets/db_password)\" || exit 1"]
       interval: 5s
-      retries: 20
+      start_period: 30s
+      retries: 20    
 
   wordpress:
     build: ./requirements/wordpress
     image: wordpress
     container_name: wordpress
     restart: unless-stopped
+    user: 1000:1000
     env_file: .env
     secrets: [db_password, wp_admin_password, wp_user_password]
     volumes: ["wp_data:/var/www/html"]

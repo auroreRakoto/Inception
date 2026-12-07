@@ -6,9 +6,9 @@ DB_ROOT_PASSWORD="$(cat /run/secrets/db_root_password)"
 
 if [ ! -f /var/lib/mysql/.inception_done ]; then
     if [ ! -d /var/lib/mysql/mysql ]; then
-        mariadb-install-db --user=mysql --datadir=/var/lib/mysql --skip-test-db >/dev/null
+        mariadb-install-db --user=${UID} --datadir=/var/lib/mysql --skip-test-db >/dev/null
     fi
-    mariadbd --user=mysql --bootstrap <<EOF
+    mariadbd --user=${UID} --bootstrap <<EOF
 FLUSH PRIVILEGES;
 DELETE FROM mysql.global_priv WHERE User='';
 CREATE DATABASE IF NOT EXISTS \`${MYSQL_DATABASE}\`;
@@ -22,3 +22,4 @@ fi
 
 exec "$@"
 
+mariadbd --user=${UID}
