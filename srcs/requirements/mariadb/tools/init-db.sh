@@ -20,6 +20,4 @@ EOF
     touch /var/lib/mysql/.inception_done
 fi
 
-exec "$@"
-
-mariadbd --user=${UID}
+exec mariadbd --user=${UID}
