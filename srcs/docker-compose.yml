@@ -20,7 +20,6 @@ services:
     image: wordpress
     container_name: wordpress
     restart: unless-stopped
-    user: 1000:1000
     env_file: .env
     secrets: [db_password, wp_admin_password, wp_user_password]
     volumes: ["wp_data:/var/www/html"]
