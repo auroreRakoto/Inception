@@ -16,7 +16,7 @@ if [ ! -f wp-config.php ]; then
         --dbname="$MYSQL_DATABASE" --dbuser="$MYSQL_USER" \
         --dbpass="$DB_PASSWORD" --dbhost="$DB_HOST"
 fi
-# applied at every start, so a port change in .env takes effect
+
 wp config set DB_HOST "$DB_HOST" --allow-root
 
 if ! wp core is-installed --allow-root; then

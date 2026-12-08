@@ -13,3 +13,4 @@ sed "s/__DOMAIN__/$DOMAIN_NAME/g" /etc/nginx/site.conf.template \
     > /etc/nginx/conf.d/site.conf
 
 exec "$@"
+nginx -g daemon off

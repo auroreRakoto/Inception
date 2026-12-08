@@ -11,4 +11,4 @@ COPY --chmod=755 tools/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 EXPOSE 443
 ENTRYPOINT ["entrypoint.sh"]
-CMD ["nginx", "-g", "daemon off;"]
+#CMD ["nginx", "-g", "daemon off;"]
