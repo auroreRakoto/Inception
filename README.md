@@ -1,127 +1,208 @@
-*This project has been created as part of the 42 curriculum by aurrakot.*
+<div align="center">
 
 # Inception
 
-## Description
+### A containerized WordPress infrastructure built from custom Docker images
 
-Inception is a system administration project that builds a small WordPress
-infrastructure with Docker Compose. Its purpose is to run each application
-component in its own container, connect them over a private Docker network,
-and keep the database and website files persistent across container restarts.
+**NGINX · WordPress · PHP-FPM · MariaDB · Docker Compose**
 
-The mandatory stack consists of:
+[Architecture](#architecture) · [Services](#services) · [Getting started](#getting-started) · [Documentation](#documentation)
 
-- **NGINX**: the only public entry point; serves HTTPS on port 443 using a
-  self-signed certificate and TLS 1.2/1.3.
-- **WordPress and PHP-FPM**: downloads and installs WordPress on first startup,
-  configures the site, and creates an administrator and a second author account.
-- **MariaDB**: initializes the WordPress database and database user.
+</div>
 
-The images are built from project Dockerfiles based on Debian Bookworm; no
-pre-built application images are used. The services communicate on the
-`inception` Docker network. Docker named volumes `db_data` and `wp_data` keep
-the MariaDB data and WordPress files under `/home/aurrakot/data/` on the host.
-The Compose file backs these volumes with the corresponding host directories.
+---
 
-Project sources are organized as follows:
+## Overview
 
-| Path | Purpose |
+Inception is a system-administration project that deploys a small, persistent WordPress infrastructure using Docker Compose. Each core service runs in its own container, with custom images built from Debian Bookworm rather than relying on pre-built application images.
+
+The architecture separates the public HTTPS entry point from the application and database layers. The services communicate over a private Docker bridge network, while named volumes backed by host directories preserve the website and database data across container recreation.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    Client["Browser / HTTPS client"]
+    subgraph Docker["Docker Compose · inception network"]
+        NGINX["NGINX\nTLS termination · reverse proxy"]
+        WP["WordPress\nPHP-FPM · WP-CLI"]
+        DB[("MariaDB")]
+        NGINX -->|"FastCGI · :9000"| WP
+        WP -->|"SQL · service DNS"| DB
+    end
+    Client -->|"HTTPS · host port 443"| NGINX
+    DB --- DBV[("db_data volume")]
+    WP --- WPV[("wp_data volume")]
+```
+
+Only NGINX publishes a port on the host. WordPress/PHP-FPM and MariaDB remain reachable through the internal Docker network.
+
+## Services
+
+| Service | Responsibility | Exposure |
+| --- | --- | --- |
+| **NGINX** | HTTPS entry point, TLS configuration and reverse proxy to PHP-FPM | Host port **443** |
+| **WordPress / PHP-FPM** | Serves the WordPress application and handles PHP requests | Internal port **9000** |
+| **MariaDB** | Stores WordPress application data | Internal port **3306** |
+
+### Infrastructure features
+
+- **Custom images:** each service has its own Dockerfile, based on Debian Bookworm.
+- **Private networking:** services communicate over the dedicated `inception` bridge network using Compose service names.
+- **TLS:** NGINX serves HTTPS with a locally generated, self-signed certificate and TLS 1.2/1.3.
+- **Persistent storage:** MariaDB and WordPress use named volumes backed by host directories under `/home/aurrakot/data/`.
+- **Secrets:** database and WordPress passwords are supplied through local files mounted as Docker secrets, not embedded in the committed environment template.
+- **Initialization:** MariaDB initializes its database and user on first setup; WordPress is downloaded and configured through WP-CLI when its persistent files are not already installed.
+- **Lifecycle management:** a Makefile wraps configuration checks and common Docker Compose operations.
+
+## Technology stack
+
+| Area | Technologies |
 | --- | --- |
-| `Makefile` | Checks local configuration and manages the Compose stack. |
-| `srcs/docker-compose.yml` | Declares services, network, secrets, and persistent volumes. |
-| `srcs/requirements/mariadb/` | MariaDB image, configuration, and initialization script. |
-| `srcs/requirements/wordpress/` | WordPress/PHP-FPM image, pool configuration, and setup script. |
-| `srcs/requirements/nginx/` | NGINX image, HTTPS site template, and certificate setup. |
-| `.env.example` | Non-secret environment configuration template. |
-| `secrets/` | Local-only password files consumed as Docker secrets; not committed. |
+| Containers and orchestration | Docker, Docker Compose |
+| Operating system | Debian Bookworm |
+| Web server / reverse proxy | NGINX |
+| Application | WordPress, PHP 8.2, PHP-FPM, WP-CLI |
+| Database | MariaDB |
+| Transport security | HTTPS, OpenSSL, TLS 1.2 / 1.3 |
+| Automation | GNU Make, shell scripts |
 
-## Design choices
+## Getting started
 
-### Virtual machines and Docker
+### Prerequisites
 
-A virtual machine runs a complete guest operating system with its own kernel,
-whereas a Docker container isolates a process while sharing the host kernel.
-Containers are generally lighter and quicker to start; this project is still
-run inside a virtual machine as required by the subject.
+- A Linux virtual machine
+- Docker Engine and the Docker Compose plugin
+- GNU Make
+- Permission to create and write to `/home/aurrakot/data/`
 
-### Secrets and environment variables
+### 1. Configure the environment
 
-Environment variables configure non-sensitive values such as the domain,
-database name, and WordPress usernames. Passwords are stored in local files
-under `secrets/` and mounted into the relevant containers as Docker secrets,
-rather than being written into Dockerfiles or the committed environment
-template.
+Copy the example file to the location used by Compose:
 
-### Docker network and host networking
+```sh
+cp .env.example srcs/.env
+```
 
-The `inception` bridge network gives the three services private service-name
-DNS (for example, WordPress connects to `mariadb`). Only NGINX publishes a host
-port. Host networking would remove this isolation and is not used.
+Review `srcs/.env` and set `UID` to the numeric user ID that owns the project data directories. Keep the configured domain consistent with the local DNS/hosts entry.
 
-### Docker volumes and bind mounts
+### 2. Create local secrets
 
-Docker volumes provide persistent storage independently of container
-lifecycles. This project declares `db_data` and `wp_data` as named volumes and
-configures their host data directories under `/home/aurrakot/data/`. The
-Compose local-volume driver uses those directories as the backing storage.
-This keeps the data in the required host location while retaining named volume
-resources in Docker.
+Create the four password files expected by the Compose configuration:
 
-## Instructions
+```sh
+mkdir -p secrets
+chmod 700 secrets
+umask 077
+openssl rand -base64 32 > secrets/db_password.txt
+openssl rand -base64 32 > secrets/db_root_password.txt
+openssl rand -base64 32 > secrets/wp_admin_password.txt
+openssl rand -base64 32 > secrets/wp_user_password.txt
+```
 
-Run the project on a Linux virtual machine with Docker Engine, the Docker
-Compose plugin, and GNU Make installed. Configure the local domain to point to
-the VM's IP address by adding the following to the machine used to access the
-site (replace `<VM_IP>` with the VM's address):
+Do not commit these files or place their contents in `.env`.
+
+### 3. Configure the domain
+
+Map the configured domain to the virtual machine's IP address on the machine used to access the website. With the example configuration:
 
 ```text
 <VM_IP> aurrakot.42.fr
 ```
 
-From the repository root, prepare the environment and local secrets as
-described in [DEV_DOC.md](DEV_DOC.md). Then start the stack:
+### 4. Build and start
+
+From the repository root, on the Linux VM:
 
 ```sh
 make
 ```
 
-The site is available at `https://aurrakot.42.fr`; because the certificate is
-self-signed, the browser will display a certificate warning. The WordPress
-administration page is at `https://aurrakot.42.fr/wp-admin/`.
+The Makefile checks the required environment and secret files, creates the host data directories, then builds and starts the services in the background.
 
-Useful Make targets:
+Open:
 
-```sh
-make ps       # Show service status
-make logs     # Follow service logs
-make stop     # Stop running containers
-make start    # Start stopped containers
-make down     # Stop and remove containers and network
-make clean    # Remove containers, network, and project images
-make fclean   # Also remove volumes and all project data
+- Website: [https://aurrakot.42.fr](https://aurrakot.42.fr)
+- WordPress administration: [https://aurrakot.42.fr/wp-admin/](https://aurrakot.42.fr/wp-admin/)
+
+The certificate is self-signed, so the browser will display a certificate warning. This is expected for the local development setup.
+
+## Useful commands
+
+| Command | Description |
+| --- | --- |
+| `make` / `make up` | Build and start the stack |
+| `make ps` | Show service status |
+| `make logs` | Follow service logs |
+| `make stop` | Stop running containers |
+| `make start` | Start stopped containers |
+| `make down` | Remove containers and network, preserving data |
+| `make clean` | Remove containers, network and project images |
+| `make fclean` | Also remove volumes and project data |
+| `make re` | Clean everything, then rebuild |
+
+> **Warning:** `make fclean` and `make re` delete the persistent database and WordPress data under `/home/aurrakot/data/`. Back up anything important before running them.
+
+## Repository layout
+
+```text
+.
+├── .env.example
+├── Makefile
+├── README.md
+├── DEV_DOC.md
+├── USER_DOC.md
+└── srcs/
+    ├── docker-compose.yml
+    └── requirements/
+        ├── mariadb/
+        │   ├── Dockerfile
+        │   ├── conf/
+        │   └── tools/
+        ├── nginx/
+        │   ├── Dockerfile
+        │   ├── conf/
+        │   └── tools/
+        └── wordpress/
+            ├── Dockerfile
+            ├── conf/
+            └── tools/
 ```
 
-`make fclean` and `make re` erase persistent website and database data. Read
-the [developer guide](DEV_DOC.md#data-and-persistence) before using them.
+## What this project demonstrates
 
-## Resources
+- Designing a multi-container application architecture.
+- Building service-specific Docker images.
+- Configuring internal service networking and controlled port exposure.
+- Managing persistent application and database storage.
+- Handling credentials with Docker secrets and local configuration.
+- Automating service setup and lifecycle tasks with shell scripts and Make.
 
-- [Inception documentation](https://profile-v3.intra.42.fr/users/vilibert)
+## Scope and implementation notes
+
+This repository contains the infrastructure configuration and service setup scripts. It is not a custom WordPress application: WordPress is installed and configured inside the application container using WP-CLI.
+
+The TLS certificate is self-signed and intended for this project environment; it is not a production certificate authority setup. The local secret files must be created by the operator and are intentionally excluded from version control.
+
+The documentation describes the repository configuration. A fresh deployment, security review and runtime validation should be performed in the target Linux VM before treating the stack as production-ready.
+
+## Documentation
+
+- [User guide](USER_DOC.md) — accessing the site, accounts, service health and persistent data.
+- [Developer guide](DEV_DOC.md) — prerequisites, initial setup, secrets, volumes and container management.
+
+## References
+
 - [Docker documentation](https://docs.docker.com/)
 - [Docker Compose documentation](https://docs.docker.com/compose/)
 - [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)
 - [NGINX documentation](https://nginx.org/en/docs/)
 - [MariaDB documentation](https://mariadb.com/kb/en/documentation/)
 - [WordPress documentation](https://wordpress.org/documentation/)
-- [WP-CLI documentation](https://make.wordpress.org/cli/handbook/)
-- [PHP-FPM documentation](https://www.php.net/manual/en/install.fpm.php)
+- [WP-CLI handbook](https://make.wordpress.org/cli/handbook/)
 
-AI assistance was used to interpret the assignment's documentation
-requirements and draft this README, the user guide, and the developer guide.
-The project configuration and scripts remain the source of truth for the
-implemented behavior and should be reviewed and tested by the project author.
+---
 
-## Documentation
-
-- [User guide](USER_DOC.md)
-- [Developer guide](DEV_DOC.md)
+<div align="center">
+  <sub>42 school project · System administration · Docker infrastructure</sub>
+</div>
